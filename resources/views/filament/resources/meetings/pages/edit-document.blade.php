@@ -163,8 +163,7 @@
                         tooltip: 'Highlight text and attach a PDF file',
                         icon: 'highlight-bg-color',
                         onAction: function() {
-                            let selectedText = editor.selection.getContent({format: 'text'});
-
+                            const selectedText = editor.selection.getContent({ format: 'html' });
                             if (!selectedText) {
                                 alert('Please select text to highlight first');
                                 return;
@@ -241,34 +240,46 @@
             //     }, 1500);
             // };
 
-            function showPdfAttachmentModal(selectedText, editor) {
-                // Store editor reference globally for modal button
+                function showPdfAttachmentModal(selectedText, editor) {
                 window.currentEditor = editor;
+                window.currentSelectedText = selectedText;
 
-                // Create a modal dialog
                 const modal = document.createElement('div');
                 modal.id = 'pdf-attachment-modal';
                 modal.className = 'fixed inset-0 bg-black/50 flex items-center justify-center z-50';
+
                 modal.innerHTML = `
                     <div class="bg-white dark:bg-gray-900 rounded-lg shadow-xl max-w-md w-full mx-4 p-6">
                         <h3 class="text-lg font-semibold mb-4">Attach PDF to Highlight</h3>
+
                         <p class="text-sm text-gray-600 dark:text-gray-400 mb-4">
-                            Selected text: <strong>"${selectedText}"</strong>
+                            Selected text: <strong id="selected-text-preview"></strong>
                         </p>
+
                         <div class="mb-4">
                             <label class="block text-sm font-medium mb-2">Upload PDF File</label>
-                            <input type="file" id="pdfInput" accept=".pdf" class="w-full border rounded-lg p-2">
-                            <p class="text-xs text-gray-500 dark:text-gray-400 mt-2">Maximum file size: <strong>50 MB</strong></p>
+                            <input type="file" id="pdfInput" accept=".pdf,application/pdf"
+                                class="w-full border rounded-lg p-2">
+
+                            <p class="text-xs text-gray-500 dark:text-gray-400 mt-2">
+                                Maximum file size: <strong>50 MB</strong>
+                            </p>
                         </div>
+
                         <div class="mb-4">
                             <label class="block text-sm font-medium mb-2">Notes (Optional)</label>
-                            <textarea id="noteInput" class="w-full border rounded-lg p-2" rows="3" placeholder="Add notes about this highlight..."></textarea>
+                            <textarea id="noteInput" class="w-full border rounded-lg p-2"
+                                rows="3" placeholder="Add notes about this highlight..."></textarea>
                         </div>
+
                         <div class="flex gap-3 justify-end">
-                            <button onclick="closePdfModal()" class="px-4 py-2 bg-gray-300 dark:bg-gray-700 rounded-lg">
+                            <button id="cancel-pdf-btn" type="button"
+                                class="px-4 py-2 bg-gray-300 dark:bg-gray-700 rounded-lg">
                                 Cancel
                             </button>
-                            <button onclick="attachPdf('{{ $document->id }}', '${selectedText}', window.currentEditor)" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+
+                            <button id="attach-pdf-btn" type="button"
+                                class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
                                 Attach
                             </button>
                         </div>
@@ -277,29 +288,52 @@
 
                 document.body.appendChild(modal);
 
-                // Add real-time file size validation
+                // Safely display selected text
+                document.getElementById('selected-text-preview').textContent = selectedText;
+
+                // Attach button
+                document.getElementById('attach-pdf-btn').addEventListener('click', function () {
+                    attachPdf(
+                        '{{ $document->id }}',
+                        window.currentSelectedText,
+                        window.currentEditor
+                    );
+                });
+
+                // Cancel button
+                document.getElementById('cancel-pdf-btn').addEventListener('click', closePdfModal);
+
+                // File size validation
                 const fileInput = document.getElementById('pdfInput');
-                fileInput.addEventListener('change', function() {
-                    const MAX_FILE_SIZE = 125 * 1024 * 1024;
+
+                fileInput.addEventListener('change', function () {
+                    const MAX_FILE_SIZE = 50 * 1024 * 1024;
                     const file = this.files[0];
+
+                    const existingError = document.getElementById('file-size-error');
+                    if (existingError) existingError.remove();
 
                     if (file && file.size > MAX_FILE_SIZE) {
                         const fileSizeMB = (file.size / (1024 * 1024)).toFixed(2);
+
                         const errorDiv = document.createElement('div');
                         errorDiv.id = 'file-size-error';
-                        errorDiv.style.cssText = 'background-color: #fee2e2; border: 1px solid #fca5a5; color: #991b1b; padding: 8px; border-radius: 4px; margin-top: 8px; font-size: 12px;';
-                        errorDiv.innerHTML = `⚠️ <strong>File too large:</strong> ${fileSizeMB}MB (max: 125MB)`;
+                        errorDiv.style.cssText = `
+                            background-color: #fee2e2;
+                            border: 1px solid #fca5a5;
+                            color: #991b1b;
+                            padding: 8px;
+                            border-radius: 4px;
+                            margin-top: 8px;
+                            font-size: 12px;
+                        `;
 
-                        // Remove existing error if any
-                        const existingError = document.getElementById('file-size-error');
-                        if (existingError) existingError.remove();
+                        errorDiv.textContent =
+                            `File too large: ${fileSizeMB}MB (maximum: 50MB)`;
 
-                        // Add error message after file input
                         fileInput.parentElement.appendChild(errorDiv);
-                    } else {
-                        // Remove error message if file is valid
-                        const existingError = document.getElementById('file-size-error');
-                        if (existingError) existingError.remove();
+
+                        this.value = '';
                     }
                 });
             }
