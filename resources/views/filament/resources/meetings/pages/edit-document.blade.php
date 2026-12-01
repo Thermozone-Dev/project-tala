@@ -14,7 +14,7 @@
 
             <script>
                 // Store document content in a global variable (before TinyMCE initializes)
-                window.documentContent = {!! json_encode($this->getDocumentContent() ?? '') !!};
+                window.documentContent = {{ Illuminate\Support\Js::from($this->getDocumentContent() ?? '') }};
                 // Track upload state
                 window.uploadsInProgress = 0;
             </script>
@@ -190,8 +190,8 @@
                     }
 
                     // Load content from global variable
-                    if (window.documentContent) {
-                        editor.setContent(window.documentContent);
+                   if (window.documentContent) {
+                        editor.setContent(decodeHtmlEntities(window.documentContent));
                     }
 
                     // Focus editor so it's ready to edit
@@ -213,6 +213,12 @@
                     event.returnValue = '';
                 }
             });
+            function decodeHtmlEntities(value) {
+                const textarea = document.createElement('textarea');
+                textarea.innerHTML = value;
+                return textarea.value;
+            }
+
 
             function saveTinyMceContent() {
                 if (window.tinyMceEditor) {
