@@ -163,8 +163,10 @@
                         tooltip: 'Highlight text and attach a PDF file',
                         icon: 'highlight-bg-color',
                         onAction: function() {
-                            const selectedText = editor.selection.getContent({ format: 'html' });
-                            if (!selectedText) {
+                            // Use plain text for the preview / stored highlight; the link itself
+                            // is applied to the live selection so list/paragraph markup is preserved.
+                            const selectedText = editor.selection.getContent({ format: 'text' }).trim();
+                            if (editor.selection.isCollapsed() || !selectedText) {
                                 alert('Please select text to highlight first');
                                 return;
                             }
@@ -401,8 +403,8 @@
                 uploadItem.innerHTML = `
                     <div class="flex justify-between items-start mb-2">
                         <div class="flex-1">
-                            <p class="font-medium text-sm">${highlightedText.substring(0, 50)}${highlightedText.length > 50 ? '...' : ''}</p>
-                            <p class="text-xs text-gray-500">${file.name} (${(file.size / (1024 * 1024)).toFixed(2)}MB)</p>
+                            <p class="font-medium text-sm" data-role="highlight-text"></p>
+                            <p class="text-xs text-gray-500" data-role="file-info"></p>
                         </div>
                         <span class="text-xs font-semibold text-blue-600 dark:text-blue-400">0%</span>
                     </div>
@@ -410,6 +412,10 @@
                         <div class="bg-blue-600 h-2 rounded-full" style="width: 0%"></div>
                     </div>
                 `;
+                uploadItem.querySelector('[data-role="highlight-text"]').textContent =
+                    highlightedText.substring(0, 50) + (highlightedText.length > 50 ? '...' : '');
+                uploadItem.querySelector('[data-role="file-info"]').textContent =
+                    `${file.name} (${(file.size / (1024 * 1024)).toFixed(2)}MB)`;
                 document.getElementById('uploadQueue').appendChild(uploadItem);
 
                 // Increment uploads in progress
@@ -447,13 +453,18 @@
                         if (data.success) {
                             // Create anchor link
                             const pdfUrl = `{{ url('/documents') }}/${documentId}/highlight/${data.highlight_id}/pdf`;
-                            const highlightedHtml = `<a href="${pdfUrl}" target="_blank" rel="noopener noreferrer" class="pdf-link">${highlightedText}</a>`;
-
-                            // Restore bookmark and insert link
+                            // Restore bookmark and wrap the original selection in a link.
+                            // mceInsertLink applies the anchor inline inside each block (e.g. each <li>),
+                            // so bullets and formatting are kept instead of being replaced.
                             if (window.selectionBookmark) {
                                 editor.selection.moveToBookmark(window.selectionBookmark);
                             }
-                            editor.selection.setContent(highlightedHtml);
+                            editor.execCommand('mceInsertLink', false, {
+                                href: pdfUrl,
+                                target: '_blank',
+                                rel: 'noopener noreferrer',
+                                class: 'pdf-link'
+                            });
                             editor.setDirty(true);
 
                             // Move to completed
