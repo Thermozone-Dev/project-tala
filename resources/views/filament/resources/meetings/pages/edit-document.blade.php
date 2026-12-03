@@ -14,7 +14,7 @@
 
             <script>
                 // Store document content in a global variable (before TinyMCE initializes)
-                window.documentContent = {!! json_encode($this->getDocumentContent() ?? '') !!};
+                window.documentContent = {{ Illuminate\Support\Js::from($this->getDocumentContent() ?? '') }};
                 // Track upload state
                 window.uploadsInProgress = 0;
             </script>
@@ -163,9 +163,10 @@
                         tooltip: 'Highlight text and attach a PDF file',
                         icon: 'highlight-bg-color',
                         onAction: function() {
-                            let selectedText = editor.selection.getContent({format: 'text'});
-
-                            if (!selectedText) {
+                            // Use plain text for the preview / stored highlight; the link itself
+                            // is applied to the live selection so list/paragraph markup is preserved.
+                            const selectedText = editor.selection.getContent({ format: 'text' }).trim();
+                            if (editor.selection.isCollapsed() || !selectedText) {
                                 alert('Please select text to highlight first');
                                 return;
                             }
@@ -191,8 +192,8 @@
                     }
 
                     // Load content from global variable
-                    if (window.documentContent) {
-                        editor.setContent(window.documentContent);
+                   if (window.documentContent) {
+                        editor.setContent(decodeHtmlEntities(window.documentContent));
                     }
 
                     // Focus editor so it's ready to edit
@@ -214,6 +215,12 @@
                     event.returnValue = '';
                 }
             });
+            function decodeHtmlEntities(value) {
+                const textarea = document.createElement('textarea');
+                textarea.innerHTML = value;
+                return textarea.value;
+            }
+
 
             function saveTinyMceContent() {
                 if (window.tinyMceEditor) {
@@ -241,34 +248,46 @@
             //     }, 1500);
             // };
 
-            function showPdfAttachmentModal(selectedText, editor) {
-                // Store editor reference globally for modal button
+                function showPdfAttachmentModal(selectedText, editor) {
                 window.currentEditor = editor;
+                window.currentSelectedText = selectedText;
 
-                // Create a modal dialog
                 const modal = document.createElement('div');
                 modal.id = 'pdf-attachment-modal';
                 modal.className = 'fixed inset-0 bg-black/50 flex items-center justify-center z-50';
+
                 modal.innerHTML = `
                     <div class="bg-white dark:bg-gray-900 rounded-lg shadow-xl max-w-md w-full mx-4 p-6">
                         <h3 class="text-lg font-semibold mb-4">Attach PDF to Highlight</h3>
+
                         <p class="text-sm text-gray-600 dark:text-gray-400 mb-4">
-                            Selected text: <strong>"${selectedText}"</strong>
+                            Selected text: <strong id="selected-text-preview"></strong>
                         </p>
+
                         <div class="mb-4">
                             <label class="block text-sm font-medium mb-2">Upload PDF File</label>
-                            <input type="file" id="pdfInput" accept=".pdf" class="w-full border rounded-lg p-2">
-                            <p class="text-xs text-gray-500 dark:text-gray-400 mt-2">Maximum file size: <strong>50 MB</strong></p>
+                            <input type="file" id="pdfInput" accept=".pdf,application/pdf"
+                                class="w-full border rounded-lg p-2">
+
+                            <p class="text-xs text-gray-500 dark:text-gray-400 mt-2">
+                                Maximum file size: <strong>50 MB</strong>
+                            </p>
                         </div>
+
                         <div class="mb-4">
                             <label class="block text-sm font-medium mb-2">Notes (Optional)</label>
-                            <textarea id="noteInput" class="w-full border rounded-lg p-2" rows="3" placeholder="Add notes about this highlight..."></textarea>
+                            <textarea id="noteInput" class="w-full border rounded-lg p-2"
+                                rows="3" placeholder="Add notes about this highlight..."></textarea>
                         </div>
+
                         <div class="flex gap-3 justify-end">
-                            <button onclick="closePdfModal()" class="px-4 py-2 bg-gray-300 dark:bg-gray-700 rounded-lg">
+                            <button id="cancel-pdf-btn" type="button"
+                                class="px-4 py-2 bg-gray-300 dark:bg-gray-700 rounded-lg">
                                 Cancel
                             </button>
-                            <button onclick="attachPdf('{{ $document->id }}', '${selectedText}', window.currentEditor)" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+
+                            <button id="attach-pdf-btn" type="button"
+                                class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
                                 Attach
                             </button>
                         </div>
@@ -277,29 +296,52 @@
 
                 document.body.appendChild(modal);
 
-                // Add real-time file size validation
+                // Safely display selected text
+                document.getElementById('selected-text-preview').textContent = selectedText;
+
+                // Attach button
+                document.getElementById('attach-pdf-btn').addEventListener('click', function () {
+                    attachPdf(
+                        '{{ $document->id }}',
+                        window.currentSelectedText,
+                        window.currentEditor
+                    );
+                });
+
+                // Cancel button
+                document.getElementById('cancel-pdf-btn').addEventListener('click', closePdfModal);
+
+                // File size validation
                 const fileInput = document.getElementById('pdfInput');
-                fileInput.addEventListener('change', function() {
-                    const MAX_FILE_SIZE = 125 * 1024 * 1024;
+
+                fileInput.addEventListener('change', function () {
+                    const MAX_FILE_SIZE = 50 * 1024 * 1024;
                     const file = this.files[0];
+
+                    const existingError = document.getElementById('file-size-error');
+                    if (existingError) existingError.remove();
 
                     if (file && file.size > MAX_FILE_SIZE) {
                         const fileSizeMB = (file.size / (1024 * 1024)).toFixed(2);
+
                         const errorDiv = document.createElement('div');
                         errorDiv.id = 'file-size-error';
-                        errorDiv.style.cssText = 'background-color: #fee2e2; border: 1px solid #fca5a5; color: #991b1b; padding: 8px; border-radius: 4px; margin-top: 8px; font-size: 12px;';
-                        errorDiv.innerHTML = `⚠️ <strong>File too large:</strong> ${fileSizeMB}MB (max: 125MB)`;
+                        errorDiv.style.cssText = `
+                            background-color: #fee2e2;
+                            border: 1px solid #fca5a5;
+                            color: #991b1b;
+                            padding: 8px;
+                            border-radius: 4px;
+                            margin-top: 8px;
+                            font-size: 12px;
+                        `;
 
-                        // Remove existing error if any
-                        const existingError = document.getElementById('file-size-error');
-                        if (existingError) existingError.remove();
+                        errorDiv.textContent =
+                            `File too large: ${fileSizeMB}MB (maximum: 50MB)`;
 
-                        // Add error message after file input
                         fileInput.parentElement.appendChild(errorDiv);
-                    } else {
-                        // Remove error message if file is valid
-                        const existingError = document.getElementById('file-size-error');
-                        if (existingError) existingError.remove();
+
+                        this.value = '';
                     }
                 });
             }
@@ -361,8 +403,8 @@
                 uploadItem.innerHTML = `
                     <div class="flex justify-between items-start mb-2">
                         <div class="flex-1">
-                            <p class="font-medium text-sm">${highlightedText.substring(0, 50)}${highlightedText.length > 50 ? '...' : ''}</p>
-                            <p class="text-xs text-gray-500">${file.name} (${(file.size / (1024 * 1024)).toFixed(2)}MB)</p>
+                            <p class="font-medium text-sm" data-role="highlight-text"></p>
+                            <p class="text-xs text-gray-500" data-role="file-info"></p>
                         </div>
                         <span class="text-xs font-semibold text-blue-600 dark:text-blue-400">0%</span>
                     </div>
@@ -370,6 +412,10 @@
                         <div class="bg-blue-600 h-2 rounded-full" style="width: 0%"></div>
                     </div>
                 `;
+                uploadItem.querySelector('[data-role="highlight-text"]').textContent =
+                    highlightedText.substring(0, 50) + (highlightedText.length > 50 ? '...' : '');
+                uploadItem.querySelector('[data-role="file-info"]').textContent =
+                    `${file.name} (${(file.size / (1024 * 1024)).toFixed(2)}MB)`;
                 document.getElementById('uploadQueue').appendChild(uploadItem);
 
                 // Increment uploads in progress
@@ -407,13 +453,18 @@
                         if (data.success) {
                             // Create anchor link
                             const pdfUrl = `{{ url('/documents') }}/${documentId}/highlight/${data.highlight_id}/pdf`;
-                            const highlightedHtml = `<a href="${pdfUrl}" target="_blank" rel="noopener noreferrer" class="pdf-link">${highlightedText}</a>`;
-
-                            // Restore bookmark and insert link
+                            // Restore bookmark and wrap the original selection in a link.
+                            // mceInsertLink applies the anchor inline inside each block (e.g. each <li>),
+                            // so bullets and formatting are kept instead of being replaced.
                             if (window.selectionBookmark) {
                                 editor.selection.moveToBookmark(window.selectionBookmark);
                             }
-                            editor.selection.setContent(highlightedHtml);
+                            editor.execCommand('mceInsertLink', false, {
+                                href: pdfUrl,
+                                target: '_blank',
+                                rel: 'noopener noreferrer',
+                                class: 'pdf-link'
+                            });
                             editor.setDirty(true);
 
                             // Move to completed
